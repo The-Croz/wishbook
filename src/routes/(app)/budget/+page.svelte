@@ -18,6 +18,12 @@
 
 	// ---- the numbers at the top ----
 	const allGifts = $derived(data.people.flatMap((p) => p.gifts.map((g) => ({ g, p }))));
+	/** Gifts I'm buying for my partner stay folded away, so they can't see them over my shoulder. Never remembered. */
+	const partnerKey = $derived(data.partner ? `u:${data.partner.id}` : null);
+	const partnerPerson = $derived(data.people.find((p) => p.key === partnerKey) ?? null);
+	let showPartner = $state(false);
+	const visible = (p: Person) => showPartner || p.key !== partnerKey;
+	const listGifts = $derived(allGifts.filter((x) => visible(x.p)));
 	/** What the per-person budgets add up to, next to the overall budget. */
 	const assigned = $derived(data.people.reduce((n, p) => n + (p.limitCents ?? 0), 0));
 	const unassigned = $derived(data.totalCents != null ? data.totalCents - assigned : null);
@@ -46,6 +52,7 @@
 			view = 'person';
 			only = null;
 			const key = location.hash.slice('#person-'.length).replace('-', ':');
+			if (key === partnerKey) showPartner = true;
 			if (!data.people.find((p) => p.key === key && isActive(p))) showRest = true;
 			tick().then(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
 		}
@@ -66,12 +73,12 @@
 		over: (a, b) => overBy(b) - overBy(a),
 		tobuy: (a, b) => stillToBuy(b) - stillToBuy(a)
 	};
-	const active = $derived(data.people.filter(isActive)
+	const active = $derived(data.people.filter(isActive).filter(visible)
 		.filter((p) => !only || p.gifts.some((g) => g.status === only))
 		.sort((a, b) => sorters[sort](a, b) || a.name.localeCompare(b.name)));
-	const rest = $derived(only ? [] : data.people.filter((p) => !isActive(p)));
+	const rest = $derived(only ? [] : data.people.filter((p) => !isActive(p) && visible(p)));
 	const stages = $derived((only ? [only] : STATUS_ORDER).map((s) => {
-		const rows = allGifts.filter((x) => x.g.status === s).sort((a, b) => a.p.name.localeCompare(b.p.name) || a.g.title.localeCompare(b.g.title));
+		const rows = listGifts.filter((x) => x.g.status === s).sort((a, b) => a.p.name.localeCompare(b.p.name) || a.g.title.localeCompare(b.g.title));
 		return { s, rows, cents: rows.reduce((n, x) => n + (x.g.totalCents ?? 0), 0) };
 	}).filter((st) => st.rows.length));
 	let showRest = $state(false);
@@ -170,6 +177,13 @@
 		{/each}
 	</div>
 
+	{#if partnerPerson && (partnerPerson.gifts.length || partnerPerson.limitCents != null)}
+		<button type="button" class="pshow" aria-expanded={showPartner} onclick={() => (showPartner = !showPartner)}>
+			<span>🎁 Gifts for {partnerPerson.name}{#if !showPartner} · {partnerPerson.gifts.length} hidden{/if}</span>
+			<b>{showPartner ? 'Hide' : 'Show'}</b>
+		</button>
+	{/if}
+
 	{#if view === 'person'}
 		{#if !active.length}
 			<div class="empty">{#if only}<b>No gifts at “{STATUS_LABELS[only]}”</b>Pick another stage or All.{:else}<b>Nothing planned yet</b>Gifts you claim on Wishbook show up here. Set a budget for someone or add a gift you bought somewhere else.{/if}</div>
@@ -249,6 +263,8 @@
 	.link:disabled { color: var(--muted); }
 
 	.secret { background: #fff7d6; }
+	.pshow { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; border: 2px dashed var(--rule); background: #fff; border-radius: 12px; padding: 0 14px; min-height: 48px; margin-bottom: 12px; font-size: 15px; font-weight: 700; color: var(--muted); text-align: left; }
+	.pshow b { color: var(--red); }
 	.tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 	.seg { display: inline-flex; background: var(--wash); border-radius: 12px; padding: 3px; }
 	.seg button { border: 0; background: transparent; border-radius: 9px; padding: 0 14px; min-height: 40px; font-weight: 700; font-size: 15px; color: var(--muted); }

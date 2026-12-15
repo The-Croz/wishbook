@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import cron from 'node-cron';
+import { priceCheckSeason } from '$lib/season';
 import { getDb } from './db';
 import { items, lists } from './db/schema';
 import { recordPrice } from './priceHistory';
@@ -134,12 +135,12 @@ export function retrySoon(itemId: number, afterMs = 2 * 60_000) {
 let started = false;
 let running = false;
 
-/** Nightly at 3am server time. Each run also saves a price sample, which the deal check uses. */
+/** Nightly at 3am server time, Nov 1–Dec 25 only (see priceCheckSeason). Each run also saves a price sample, which the deal check uses. */
 export function startPriceScheduler() {
 	if (started || process.env.DISABLE_PRICE_REFRESH === '1') return;
 	started = true;
 	cron.schedule('0 3 * * *', async () => {
-		if (running) return;
+		if (running || !priceCheckSeason(new Date())) return;
 		running = true;
 		try {
 			const r = await refreshPrices();
@@ -152,7 +153,7 @@ export function startPriceScheduler() {
 	});
 	// Catch-up for gifts still missing details: every 2 hours, 9am–9pm.
 	cron.schedule('0 9-21/2 * * *', async () => {
-		if (running) return;
+		if (running || !priceCheckSeason(new Date())) return;
 		running = true;
 		try {
 			const r = await retryIncomplete();
